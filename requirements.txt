@@ -1,0 +1,5 @@
+Flask>=3.1,<4
+Pillow>=10
+PyYAML>=6
+reportlab>=4
+requests>=2.31,<3

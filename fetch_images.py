@@ -1,181 +1,135 @@
-import os
+#!/usr/bin/env python3
+"""Download the CLI deck, sharing parsing and Scryfall resolution with the UI."""
+import hashlib
+import json
 import re
-import requests
-import yaml
-from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode
-from concurrent.futures import ThreadPoolExecutor
-import threading
+import shutil
 from itertools import count
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-CONFIG_FILE = 'config.yml'
-RESOURCES_DIR = 'resources'
-DECK_DIR = os.path.join(RESOURCES_DIR, 'deck')
-CARD_LIST_FILE = 'card-list.txt'
+import yaml
 
-_pair_counter = count(1)
-_counter_lock = threading.Lock()
+import scryfall
+from count_deck import DECK_DIR, deck_images
+from decklist import parse_decklist
+from generate_pdf import load_config
 
+from paths import ROOT
 
-def _next_pair_id():
-    with _counter_lock:
-        return next(_pair_counter)
-
-
-def load_config():
-    with open(CONFIG_FILE, 'r') as f:
-        return yaml.safe_load(f)
+CARD_LIST_FILE = ROOT / "card-list.txt"
+MANIFEST = ".magic-deck-printer.json"
 
 
 def parse_card_list(path=CARD_LIST_FILE):
-    """Parse a card list file.
-
-    Accepted formats:
-        ``1 Card Name``
-        ``1 Card Name (SET)``
-        ``1 Card Name (SET) 123``
-        ``1 Card Name (SET) ABC-123``
-    A trailing ``*F*`` flag is ignored, e.g. ``1 Card Name (SET) 123 *F*``.
-    """
-
-    cards = []
-    if not os.path.exists(path):
-        return cards
-
-    line_re = re.compile(
-        r"^(\d+)\s+(.*?)(?:\s+(?:\(([^)]+)\)|\[([^\]]+)\])(?:\s+([^\s]+))?)?(?:\s+\*F\*)?$",
-        re.IGNORECASE,
-    )
-
-    with open(path, 'r', encoding='utf-8') as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith('#'):
-                continue
-            m = line_re.match(line)
-            if not m:
-                continue
-            qty = int(m.group(1))
-            name = m.group(2).strip()
-            set_code = m.group(3) or m.group(4)
-            collector = m.group(5)
-            cards.append((qty, name, set_code, collector))
-    return cards
-
-
-def download_image(url, dest):
-    resp = requests.get(url)
-    resp.raise_for_status()
-    with open(dest, 'wb') as f:
-        f.write(resp.content)
-
-
-INVALID_CHARS = r'[<>:"/\\|?*]'
+    """Keep the original tuple API for scripts that import this module."""
+    path = Path(path)
+    if not path.exists():
+        return []
+    rows = parse_decklist(path.read_text(encoding="utf-8-sig"))
+    return [(r["qty"], r["name"], r["set"], r["collector"]) for r in rows if not r.get("error")]
 
 
 def sanitize_filename(name: str) -> str:
-    """Return *name* safe for filesystem storage."""
-    clean = re.sub(INVALID_CHARS, '', name)
-    clean = re.sub(r'\s+', ' ', clean).strip()
-    return clean
+    name = " ".join(name.split())
+    clean = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name)
+    return clean.strip(". ")
 
 
-def _append_lang(url: str, lang: str) -> str:
-    """Return URL with `lang` query parameter added if missing."""
-    parsed = urlparse(url)
-    query = dict(parse_qsl(parsed.query))
-    query.setdefault('lang', lang)
-    new_query = urlencode(query)
-    return urlunparse(parsed._replace(query=new_query))
+def image_files(rows, paths, reserved_pairs=()):
+    """Yield unique names and source paths for either a ZIP or the image deck."""
+    pairs = (f"{i:02d}" for i in count(1) if f"{i:02d}" not in reserved_pairs)
+    for index, row in enumerate(rows, 1):
+        card = row["card"]
+        front, back = paths[card["id"]]
+        label = card.get("printed") or card["name"]
+        face, _, other_face = label.partition(" // ")
+        edition = sanitize_filename(f"({card['set'].upper()}) {card['collector']} {card['lang']}")
+        marker = f"[MDP {index:03d}]"
+        # A pair describes the whole row. The quantity goes on the front only.
+        prefix = f"{int(row['qty'])} "
+        if back:
+            pair = next(pairs)
+            prefix += f"F{pair} "
+        else:
+            face = label
+        yield f"{prefix}{marker} {sanitize_filename(face)[:100]} {edition}{front.suffix}", front
+        if back:
+            label = sanitize_filename(other_face or face)[:100]
+            yield f"B{pair} {marker} {label} {edition}{back.suffix}", back
 
 
-def _fetch_single_card(qty, name, lang, set_code=None, collector=None):
-    card_data = None
+def _digest(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
-    if set_code and collector:
-        url = f"https://api.scryfall.com/cards/{set_code}/{collector}/{lang}"
-        r = requests.get(url)
-        if r.status_code == 200:
-            card_data = r.json()
-    else:
-        for language in (lang, 'en'):
-            params = {'exact': name, 'lang': language}
-            if set_code:
-                params['set'] = set_code
-            r = requests.get(
-                'https://api.scryfall.com/cards/named',
-                params=params,
-            )
-            if r.status_code == 200:
-                card_data = r.json()
-                break
-        if not card_data:
-            for language in (lang, 'en'):
-                params = {'fuzzy': name, 'lang': language}
-                if set_code:
-                    params['set'] = set_code
-                r = requests.get(
-                    'https://api.scryfall.com/cards/named',
-                    params=params,
-                )
-                if r.status_code == 200:
-                    card_data = r.json()
-                    break
-    if not card_data:
-        print(
-            f"Advertencia: no se encontró la carta '{name}' en Scryfall. "
-            "Por favor añádela manualmente."
-        )
-        return
 
-    if card_data.get('lang') != lang:
-        print(
-            f"Advertencia: la carta '{name}' no está disponible en idioma "
-            f"{lang}. Se descargará la versión en {card_data.get('lang')}."
-        )
+def _save_deck(rows, paths, folder):
+    """Only replace files written by a previous run and unchanged since."""
+    folder.mkdir(parents=True, exist_ok=True)
+    manifest = folder / MANIFEST
+    if manifest.is_symlink():
+        raise ValueError(f"No se puede actualizar el enlace {manifest}.")
+    previous = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else {}
+    if not isinstance(previous, dict):
+        raise ValueError(f"Formato de manifiesto desconocido en {manifest}.")
+    known, reserved = {}, set()
+    # Enumerate real files instead of accepting paths from the manifest.
+    for _, _, pair, filename in deck_images(folder):
+        path = Path(filename)
+        if (path.name in previous and "[MDP " in path.name and not path.is_symlink()
+                and previous[path.name] == _digest(path)):
+            known[path] = pair
+        elif pair:
+            reserved.add(pair)
+    # An edited face turns the entire pair into a manually maintained card.
+    managed = {path for path, pair in known.items() if pair not in reserved}
 
-    if 'image_uris' in card_data:
-        img_url = card_data['image_uris'].get('png') or card_data['image_uris'].get('large')
-        img_url = _append_lang(img_url, lang)
-        card_name = card_data.get('printed_name') or card_data['name']
-        card_name = sanitize_filename(card_name)
-        fname = f"{qty} {card_name}.png"
-        path = os.path.join(DECK_DIR, fname)
-        download_image(img_url, path)
-    elif 'card_faces' in card_data and len(card_data['card_faces']) >= 2:
-        front = card_data['card_faces'][0]
-        back = card_data['card_faces'][1]
-        for _ in range(qty):
-            ident = f"{_next_pair_id():02d}"
-            front_name = front.get('printed_name') or front['name']
-            back_name = back.get('printed_name') or back['name']
-            front_name = sanitize_filename(front_name)
-            back_name = sanitize_filename(back_name)
-            fpath = os.path.join(DECK_DIR, f"F{ident} {front_name}.png")
-            bpath = os.path.join(DECK_DIR, f"B{ident} {back_name}.png")
-            front_url = front['image_uris'].get('png') or front['image_uris'].get('large')
-            back_url = back['image_uris'].get('png') or back['image_uris'].get('large')
-            download_image(_append_lang(front_url, lang), fpath)
-            download_image(_append_lang(back_url, lang), bpath)
-    else:
-        print(
-            f"Advertencia: no se encontró imagen para la carta '{name}'. "
-            "Por favor añádela manualmente."
-        )
+    with TemporaryDirectory(dir=folder) as tmp:
+        stage = Path(tmp)
+        current = {}
+        for name, source in image_files(rows, paths, reserved):
+            dest = folder / name
+            if (dest.exists() or dest.is_symlink()) and dest not in managed:
+                raise ValueError(f"No se sobrescribió el archivo local {name}. Renombralo y volvé a intentar.")
+            shutil.copyfile(source, stage / name)
+            current[name] = _digest(stage / name)
+
+        (stage / MANIFEST).write_text(json.dumps(current, indent=2), encoding="utf-8")
+        for name in current:
+            (stage / name).replace(folder / name)
+            managed.discard(folder / name)
+        for stale in managed:
+            stale.unlink()
+        (stage / MANIFEST).replace(manifest)
 
 
 def fetch_images():
-    cfg = load_config()
-    lang = cfg.get('language-default', 'es')
-    cards = parse_card_list()
-    os.makedirs(DECK_DIR, exist_ok=True)
-    with ThreadPoolExecutor() as executor:
-        futures = [
-            executor.submit(_fetch_single_card, qty, name, lang, set_code, collector)
-            for qty, name, set_code, collector in cards
-        ]
-        for f in futures:
-            f.result()
+    rows = parse_decklist(Path(CARD_LIST_FILE).read_text(encoding="utf-8-sig"))
+    if not rows:
+        raise ValueError("No hay cartas en card-list.txt.")
+    rows = scryfall.resolve(rows, load_config().get("language-default", "en"))
+    errors = []
+    for row in rows:
+        label = f"Línea {row['line']} ({row['name']})"
+        if row.get("error"):
+            errors.append(f"{label}: {row['error']}")
+        elif row.get("warning"):
+            print(f"{label}: {row['warning']}")
+    if errors:
+        raise ValueError("\n".join(errors))
+
+    ids = [row["card"]["id"] for row in rows]
+    paths = dict(scryfall.downloads(ids))
+    _save_deck(rows, paths, Path(DECK_DIR))
+    print(f"{sum(r['qty'] for r in rows)} cartas descargadas en {DECK_DIR}")
 
 
-if __name__ == '__main__':
-    fetch_images()
+if __name__ == "__main__":
+    try:
+        fetch_images()
+    except (OSError, ValueError, scryfall.ScryfallError, yaml.YAMLError) as exc:
+        raise SystemExit(f"No se pudo descargar el mazo. {exc}") from exc

@@ -12,3 +12,5 @@ back-oversize: 0.5
 page-rotation-degrees: 0
 guided-lines: true
 cross-calibrator: false
+black-borders: false
+border-mm: 1.5
