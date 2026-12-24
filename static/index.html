@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Magic Deck Printer</title>
+  <link rel="icon" href="/static/mark.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/reconcile.js" defer></script>
+  <script src="/static/app.js" defer></script>
+  <script src="/static/library.js" defer></script>
+  <script src="/static/decks.js" defer></script>
+  <script src="/static/preview.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="/static/mark.svg" width="39" height="39" alt=""><span>Magic Deck Printer</span></div>
+    <output id="total" data-icon="cards" aria-label="Total del mazo" aria-live="polite">
+      <strong id="total-cards">0 cartas</strong><span id="total-tokens" hidden></span>
+    </output>
+    <nav>
+      <button id="my-decks" class="quiet" data-icon="library" title="Mis mazos" disabled>Mis mazos</button>
+      <button id="save" data-icon="save" title="Guardar mazo (Ctrl+S)" disabled>Guardar</button>
+      <button id="zip" class="quiet" title="Descargar imágenes en ZIP" data-icon="download" disabled>Imágenes</button>
+      <button id="settings" data-icon="sliders" aria-label="Ajustes de impresión"><span>Ajustes</span></button>
+      <button id="export" class="primary" data-icon="printer" disabled>Generar PDF</button>
+    </nav>
+  </header>
+  <div class="workspace">
+    <aside>
+      <section class="entry">
+        <div class="between">
+          <h2>Lista de cartas</h2>
+          <div class="menu-wrap">
+            <button id="import" aria-expanded="false" aria-controls="sources" class="quiet small" data-icon="folder">Importar</button>
+            <div id="sources" hidden>
+              <button id="mox-open" data-icon="link">Enlace de Moxfield</button>
+              <button id="file" data-icon="file">Abrir archivo de texto</button>
+              <button id="repo" data-icon="folder">Usar card-list.txt</button>
+              <button id="local" data-icon="image">Ver resources/deck</button>
+              <button id="demo" data-icon="cards">Cargar ejemplo</button>
+            </div>
+            <input type="file" id="upload" accept=".txt,.dek,.dec,.mwDeck,text/plain" hidden>
+          </div>
+        </div>
+        <p class="hint">Pegá una lista de cartas o un enlace de Moxfield.</p>
+        <div class="editor">
+          <textarea id="text" aria-label="Lista de cartas" spellcheck="false" autocomplete="off" placeholder="2 Lightning Bolt (STA) 42&#10;1 Sol Ring&#10;4x Island"></textarea>
+          <div class="between editor-foot">
+            <span id="origin"></span>
+            <button class="quiet small" id="clear" data-icon="trash">Limpiar</button>
+          </div>
+        </div>
+        <label class="between lang-label" for="lang">Idioma preferido<select id="lang"></select></label>
+        <button class="primary full" id="load" data-icon="arrow">Cargar lista</button>
+        <div class="notice" id="inputError" role="alert" hidden></div>
+      </section>
+      <section class="paper">
+        <div class="between">
+          <h2>Impresión</h2>
+          <button id="adjust" class="quiet small" data-icon="sliders">Configurar</button>
+        </div>
+        <dl>
+          <div><dt>Papel</dt><dd id="summary-paper"></dd></div>
+          <div><dt>Distribución</dt><dd id="summary-grid"></dd></div>
+          <div><dt>Salida</dt><dd id="summary-mode"></dd></div>
+          <div><dt>Guías de corte</dt><dd id="summary-guides"></dd></div>
+          <div><dt>Bordes</dt><dd id="summary-border"></dd></div>
+        </dl>
+        <button id="calibrate" data-icon="cross" class="full">Hoja de calibración</button>
+      </section>
+    </aside>
+    <main>
+      <div class="tools">
+        <div class="title">
+          <h1 id="deck-title">Vista previa</h1>
+          <div id="stats" aria-live="polite"></div>
+        </div>
+        <div class="actions">
+          <button id="tokens" data-icon="token" disabled>Tokens<span id="token-count" hidden></span></button>
+          <label class="search" data-icon="search"><input id="filter" type="search" placeholder="Buscar carta" aria-label="Buscar carta o edición"></label>
+          <div class="toggle">
+            <button id="grid" data-icon="grid" aria-label="Ver cuadrícula" aria-pressed="true"></button>
+            <button id="list" data-icon="list" aria-label="Ver lista" aria-pressed="false"></button>
+          </div>
+        </div>
+      </div>
+      <div id="only-note" class="notice between" hidden>Solo vas a imprimir los tokens seleccionados.<button id="include-deck" class="quiet small">Incluir mazo</button></div>
+      <div id="pending" class="notice" hidden>La lista cambió. Volvé a cargarla para actualizar la vista previa.</div>
+      <div id="problems" hidden></div>
+      <div id="gallery" class="gallery"></div>
+      <div id="empty" class="empty" hidden></div>
+    </main>
+  </div>
+
+  <dialog id="deck-library" aria-labelledby="library-title">
+    <div class="dialog-head between">
+      <div><p class="eyebrow">En este equipo</p><h2 id="library-title">Mis mazos</h2></div>
+      <button class="close quiet" data-icon="close" aria-label="Cerrar"></button>
+    </div>
+    <div class="library-tools between">
+      <label class="search" data-icon="search"><input id="find-deck" type="search" placeholder="Buscar mazo" aria-label="Buscar mazo"></label>
+      <button id="new-deck" data-icon="plus">Nuevo mazo</button>
+    </div>
+    <div id="library-message" class="hint" role="status" hidden></div>
+    <div id="saved-decks"></div>
+  </dialog>
+
+  <dialog id="save-dialog" aria-labelledby="save-title">
+    <form id="save-form">
+      <div class="dialog-head between">
+        <h2 id="save-title">Guardar mazo</h2>
+        <button type="button" class="close quiet" data-icon="close" aria-label="Cerrar"></button>
+      </div>
+      <div class="form-body">
+        <label>Nombre del mazo<input id="deck-name" required maxlength="120" autocomplete="off" placeholder="Mi mazo"></label>
+        <p class="hint" id="save-note"></p>
+        <div id="save-error" class="notice" role="alert" hidden></div>
+      </div>
+      <div class="dialog-foot between">
+        <button id="save-copy" type="button" value="copy" data-icon="plus">Guardar copia</button>
+        <button id="save-submit" type="submit" class="primary" data-icon="save">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+
+  <dialog id="choices" aria-labelledby="choice-title">
+    <div class="dialog-head between">
+      <div><p class="eyebrow">Cambiar edición</p><h2 id="choice-title"></h2></div>
+      <button class="close quiet" data-icon="close" aria-label="Cerrar"></button>
+    </div>
+    <div class="choice-tools">
+      <label class="search" data-icon="search"><input type="search" id="edition-search" placeholder="Buscar por edición, código o número" aria-label="Buscar edición"></label>
+      <select id="edition-lang" aria-label="Idioma de las ediciones"></select>
+      <span id="ed-count"></span>
+    </div>
+    <div class="choice-scroll">
+      <div id="variants" class="gallery"></div>
+      <div role="status" id="choice-state"></div>
+      <button class="more" id="more" hidden>Ver más ediciones</button>
+    </div>
+  </dialog>
+
+  <dialog id="mox" aria-labelledby="mox-title">
+    <div class="dialog-head between">
+      <h2 id="mox-title">Importar de Moxfield</h2>
+      <button class="close quiet" data-icon="close" aria-label="Cerrar"></button>
+    </div>
+    <div class="form-body">
+      <form id="mox-form">
+        <label for="mox-url">Enlace público del mazo</label>
+        <div class="between">
+          <input id="mox-url" type="text" inputmode="url" placeholder="https://moxfield.com/decks/…" required autocomplete="off">
+          <button class="primary" id="mox-read">Buscar</button>
+        </div>
+      </form>
+      <p class="hint" id="mox-status" role="status"></p>
+      <div id="mox-details" hidden>
+        <h3 id="mox-name"></h3>
+        <div id="boards"></div>
+        <label class="check"><input id="ask-tokens" type="checkbox" checked>Elegir tokens al cargar el mazo</label>
+        <button id="mox-apply" class="primary full"></button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="token-picker" aria-labelledby="token-title">
+    <div class="dialog-head between">
+      <div><h2 id="token-title">Tokens del mazo</h2>
+        <p class="hint">Elegí cuáles imprimir y cuántas copias de cada uno.</p>
+      </div>
+      <button class="close quiet" data-icon="close" aria-label="Cerrar"></button>
+    </div>
+    <div id="token-bar" class="between" hidden>
+      <label class="search" data-icon="search"><input type="search" id="token-filter" placeholder="Buscar token o carta" aria-label="Buscar token o carta"></label>
+      <div><button class="quiet small" id="all-tokens">Uno de cada</button>
+        <button class="quiet small" id="no-tokens">Ninguno</button></div>
+    </div>
+    <div class="choice-scroll">
+      <p id="token-status" role="status"></p>
+      <div id="token-grid" class="gallery"></div>
+    </div>
+    <div class="dialog-foot between">
+      <label class="check"><input id="tokens-only" type="checkbox">Imprimir solo tokens</label>
+      <div class="token-end">
+        <div class="hint" id="token-sheets" aria-live="polite"></div>
+        <button class="primary" id="save-tokens">Continuar sin tokens</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="preferences" aria-labelledby="pref-title">
+    <form id="options">
+      <div class="dialog-head between"><h2 id="pref-title">Ajustes de impresión</h2><button type="button" class="close quiet" data-icon="close" aria-label="Cerrar"></button></div>
+      <div class="settings-body">
+      <div class="form-body">
+        <div class="pair">
+          <label>Papel<select name="PAGE_SIZE"><option>A4</option><option value="LETTER">Carta (Letter)</option></select></label>
+          <label>Salida<select name="mode" id="mode"><option value="pdf">Doble faz</option><option value="separate">PDF separados</option><option value="fronts">Solo frentes</option></select></label>
+          <label>Margen (mm)<input type="number" name="MARGIN_MM" required min="0" max="50" step="any"></label>
+          <label>Separación (mm)<input type="number" name="GAP_MM" required min="0" max="25" step="any"></label>
+        </div>
+        <div id="layout" class="hint"></div>
+        <div class="between frame-label">
+          <label class="check"><input type="checkbox" name="black-borders">Bordes negros</label>
+          <button id="gapless" type="button" class="small quiet">Sin separación</button>
+        </div>
+        <div id="border-options" hidden>
+          <label>Ancho (mm)<input type="number" name="border-mm" required min="0" max="3.5" step="any"></label>
+          <p class="hint">Usá 0 para rellenar solo las esquinas. El borde cubre el contorno de la imagen sin cambiar su tamaño.</p>
+        </div>
+        <label class="check"><input type="checkbox" name="guided-lines">Guías de corte en los márgenes</label>
+        <label class="check"><input type="checkbox" name="cross-calibrator">Cruces de calibración</label>
+        <fieldset id="back-options">
+          <legend>Dorsos</legend>
+          <label><select name="back" aria-label="Dorso de cartas"><option value="default">Imagen predeterminada</option><option value="alternative">Imagen alternativa</option><option value="blank">En blanco</option></select></label>
+          <p class="hint">Las cartas de dos caras conservan su propio dorso.</p>
+          <div class="pair">
+            <label>Horizontal (mm)<input type="number" name="horizontal-back-offset" required min="-30" max="30" step="any"></label>
+            <label>Vertical (mm)<input type="number" name="vertical-back-offset" required min="-30" max="30" step="any"></label>
+            <label>Ampliación (mm)<input type="number" name="back-oversize" required min="0" max="10" step="any"></label>
+            <label>Rotación (°)<input type="number" name="page-rotation-degrees" required min="-360" max="360" step="any"></label>
+          </div>
+          <p class="hint" id="back-limit" hidden>En hojas con varias cartas, la ampliación se limita a la separación para evitar que se superpongan.</p>
+          <p class="hint">Los valores positivos desplazan el dorso hacia la derecha y arriba, o lo giran en sentido antihorario.</p>
+        </fieldset>
+      </div>
+      <section id="sheet-panel" aria-label="Vista de impresión">
+        <div class="between sheet-top">
+          <div class="toggle">
+            <button type="button" id="front" aria-pressed="true">Frente</button>
+            <button type="button" id="reverse" aria-pressed="false">Dorso</button>
+          </div>
+          <button type="button" id="zoom" data-icon="zoom" aria-label="Ampliar hoja" title="Ampliar hoja"></button>
+        </div>
+        <div id="paper-stage">
+          <svg id="sheet" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Vista previa de la hoja"></svg>
+        </div>
+        <div class="sheet-foot">
+          <button type="button" class="quiet" id="prev" data-icon="arrow" aria-label="Hoja anterior"></button>
+          <span id="sheet-label"></span>
+          <button type="button" class="quiet" id="next" data-icon="arrow" aria-label="Hoja siguiente"></button>
+        </div>
+        <p class="hint" role="status" id="sheet-note"></p>
+      </section>
+      </div>
+      <div class="dialog-foot between">
+        <button type="button" id="reset" class="quiet">Restablecer</button>
+        <button class="primary" type="submit">Aplicar ajustes</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="output" aria-labelledby="output-title">
+    <div class="dialog-head between"><h2 id="output-title">Generando PDF</h2><button class="close quiet" data-icon="close" aria-label="Cerrar"></button></div>
+    <div class="form-body">
+      <p id="status" role="status"></p>
+      <progress id="progress"></progress>
+      <div id="files"></div>
+    </div>
+  </dialog>
+</body>
+</html>

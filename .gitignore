@@ -2,3 +2,13 @@ results/*
 !results/.gitkeep
 resources/deck/*
 !resources/deck/.gitkeep
+resources/cache/
+__pycache__/
+.pytest_cache/
+.venv/
+*.py[cod]
+build/
+dist/
+*.spec
+*.sqlite3*
+node_modules/

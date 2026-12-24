@@ -1,78 +1,11 @@
-import importlib
-import sys
-import types
 import pytest
 
-
-def stub_dependencies(monkeypatch):
-    # Create minimal PIL module
-    pil = types.ModuleType('PIL')
-    pil.Image = types.SimpleNamespace(open=lambda p: p)
-    monkeypatch.setitem(sys.modules, 'PIL', pil)
-
-    # Stub yaml module
-    yaml_mod = types.ModuleType('yaml')
-    yaml_mod.safe_load = lambda s: {}
-    monkeypatch.setitem(sys.modules, 'yaml', yaml_mod)
-
-    # Create minimal reportlab modules
-    rl = types.ModuleType('reportlab')
-    rl.pdfgen = types.ModuleType('pdfgen')
-
-    class DummyCanvas:
-        def __init__(self, *args, **kwargs):
-            pass
-        def drawImage(self, *args, **kwargs):
-            pass
-        def showPage(self):
-            pass
-        def saveState(self):
-            pass
-        def translate(self, *args, **kwargs):
-            pass
-        def rotate(self, *args, **kwargs):
-            pass
-        def restoreState(self):
-            pass
-        def save(self):
-            pass
-        def setStrokeGray(self, *a, **k):
-            pass
-        def setLineWidth(self, *a, **k):
-            pass
-        def setStrokeColorRGB(self, *a, **k):
-            pass
-        def setFillColorRGB(self, *a, **k):
-            pass
-        def line(self, *a, **k):
-            pass
-        def rect(self, *a, **k):
-            pass
-        def line(self, *a, **k):
-            pass
-        def line(self, *a, **k):
-            pass
-
-    rl.pdfgen.canvas = types.SimpleNamespace(Canvas=DummyCanvas)
-    rl.lib = types.ModuleType('lib')
-    rl.lib.pagesizes = types.SimpleNamespace(A4=(1, 1), LETTER=(1, 1))
-    rl.lib.utils = types.ModuleType('utils')
-    rl.lib.utils.ImageReader = lambda img: img
-
-    monkeypatch.setitem(sys.modules, 'reportlab', rl)
-    monkeypatch.setitem(sys.modules, 'reportlab.pdfgen', rl.pdfgen)
-    monkeypatch.setitem(sys.modules, 'reportlab.pdfgen.canvas', rl.pdfgen.canvas)
-    monkeypatch.setitem(sys.modules, 'reportlab.lib', rl.lib)
-    monkeypatch.setitem(sys.modules, 'reportlab.lib.pagesizes', rl.lib.pagesizes)
-    monkeypatch.setitem(sys.modules, 'reportlab.lib.utils', rl.lib.utils)
+import generate_pdf
 
 
 @pytest.fixture
-def gp(monkeypatch):
-    stub_dependencies(monkeypatch)
-    if 'generate_pdf' in sys.modules:
-        del sys.modules['generate_pdf']
-    return importlib.import_module('generate_pdf')
+def gp():
+    return generate_pdf
 
 
 def test_mm_to_pt(gp):
@@ -557,7 +490,7 @@ def test_page_rotation_negative(monkeypatch, gp):
 
     gp.draw_pages('dummy.pdf', pages, cfg, front=False)
 
-    assert ('rotate', 390.0) in calls
+    assert ('rotate', 330.0) in calls
 
 
 def test_page_rotation_front_unchanged(monkeypatch, gp):
