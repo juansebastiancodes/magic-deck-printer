@@ -44,6 +44,7 @@ def load_config(overrides=None):
     cfg['gap_pt'] = mm_to_pt(cfg.get('GAP_MM', 0))
     cfg['card_width_pt'] = mm_to_pt(CARD_WIDTH_MM)
     cfg['card_height_pt'] = mm_to_pt(CARD_HEIGHT_MM)
+    cfg.setdefault('fronts-only', False)
     cfg.setdefault('pages-intercalation', True)
     cfg['back_offset_pt'] = mm_to_pt(cfg.get('horizontal-back-offset', -2))
     cfg['vertical_back_offset_pt'] = mm_to_pt(cfg.get('vertical-back-offset', 0))
@@ -301,7 +302,7 @@ def export_deck(cards, config, output_dir=RESULTS_DIR, fronts_only=False):
 def main():
     try:
         config = load_config()
-        for path in export_deck(parse_deck(config), config):
+        for path in export_deck(parse_deck(config), config, fronts_only=config['fronts-only']):
             print(path)
     except (OSError, ValueError, yaml.YAMLError) as exc:
         raise SystemExit(f'No se pudo generar el PDF. {exc}') from exc

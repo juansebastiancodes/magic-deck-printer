@@ -87,6 +87,32 @@ def test_resolve_change_edition_and_download_images(client):
             assert img.getpixel((0, 0)) == (0, 128, 0)
 
 
+def test_default_export_is_nine_fronts_on_one_a4_page(client, monkeypatch):
+    from reportlab.pdfgen.canvas import Canvas
+
+    defaults = client.get("/api/defaults").json
+    assert defaults["mode"] == "fronts"
+    expected = {"PAGE_SIZE": "A4", "MARGIN_MM": 5, "GAP_MM": 0,
+                "black-borders": True, "border-mm": 1.5,
+                "guided-lines": True, "cross-calibrator": False}
+    assert expected.items() <= defaults["options"].items()
+
+    # Repeated copies share a single PDF image object, so count placements.
+    positions = set()
+    draw = Canvas.drawImage
+
+    def record(canvas, image, x, y, *args, **kwargs):
+        positions.add((x, y))
+        return draw(canvas, image, x, y, *args, **kwargs)
+
+    monkeypatch.setattr(Canvas, "drawImage", record)
+    _, result = export(client, [{"id": ORIGINAL, "qty": 9}])
+    [file] = result["files"]
+    pdf = download(client, file["url"])
+    assert len(re.findall(rb"/Type\s*/Page\b", pdf)) == 1
+    assert len(positions) == 9
+
+
 @pytest.mark.parametrize("mode,interleave,pages", [
     ("pdf", True, [4]), ("pdf", False, [2, 2]), ("fronts", True, [2]),
 ])
@@ -122,7 +148,7 @@ def test_local_pair_previews_and_export(client):
     assert row["qty"] == 2 and row["name"] == "Día"
     assert download(client, row["card"]["image"]) == front.read_bytes()
     assert download(client, row["card"]["back"]) == back.read_bytes()
-    [result] = export(client, [{"id": row["card"]["id"], "qty": 2}],
+    [result] = export(client, [{"id": row["card"]["id"], "qty": 2}], mode="pdf",
                       options={"blank-back": True, "pages-intercalation": True})
     pdf = download(client, result["files"][0]["url"])
     assert pdf.count(b"/Subtype /Image") == 2

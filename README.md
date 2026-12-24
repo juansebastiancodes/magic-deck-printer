@@ -47,7 +47,9 @@ Si el puerto está ocupado, usá `python app.py --port 5178 --open`. El servidor
 2. Elegí el idioma preferido y pulsá **Cargar lista** o Ctrl+Enter. Las líneas sin cantidad cuentan como una copia. Se incluyen todas las secciones que pegues, también comandante y banquillo. El límite web es de 1000 cartas.
 3. Revisá la edición, el número y el idioma bajo cada imagen. Pulsá la imagen o las flechas para comparar otras impresiones. Podés filtrar las ediciones cargadas por set, año o número y cambiar el idioma en la galería. La flecha circular muestra la cara posterior cuando existe. Para repartir las copias entre dos artes, ingresá dos líneas.
 4. Al elegir una imagen se actualiza la línea en el editor. Para sumar o quitar copias usá el contador o la vista de lista. Si editás el texto a mano, volvé a cargarlo. Las líneas que no se pudieron resolver bloquean la salida para evitar un PDF incompleto. **Buscar sin edición** permite corregir un set inexistente conservando el nombre.
-5. Elegí **Ajustes** y después **Generar PDF**. Podés abrirlo para imprimir o descargarlo. **Imágenes** arma un ZIP con los archivos originales y los dorsos propios, sin modificar el contenido de `resources/deck/`.
+5. Revisá **Ajustes** y pulsá **Generar PDF**. En **PDF listo**, pulsá **Imprimir** para ver el documento en el diálogo de impresión. Elegí la impresora, el mismo papel que seleccionaste en la app y la escala **100 % o tamaño real**. Confirmá el trabajo en ese diálogo.
+6. Si elegiste PDF separados, usá **Imprimir frentes** e **Imprimir dorsos** por separado. También podés imprimir la hoja de calibración. Si tu navegador bloquea la impresión de documentos incrustados, usá **Abrir PDF**.
+7. **Imágenes** arma un ZIP con los archivos originales y los dorsos propios, sin modificar el contenido de `resources/deck/`.
 
 ### Importación de Moxfield y selección de tokens
 
@@ -80,11 +82,11 @@ Se leen listas de texto de Moxfield, Arena, MTGO y variantes con corchetes, cant
 
 ## Impresión y calibración
 
-- Elegí A4 o Carta. Con los valores iniciales entran 9 cartas de 63,5 × 88,9 mm en una hoja A4. Se recalcula la distribución según el margen y la separación.
+- Cada mazo nuevo usa A4, solo frentes, margen de 5 mm, separación de 0 mm, bordes negros de 1,5 mm y guías en los márgenes. Entran 9 cartas de 63,5 × 88,9 mm por hoja. **Restablecer** recupera estos valores en Ajustes. Los mazos guardados mantienen su propia configuración.
 - En **Ajustes** podés recorrer la vista previa hoja por hoja, ampliar los detalles y ver el frente y el dorso. Comparte la geometría del PDF y usa miniaturas. El grosor de las marcas se realza en pantalla.
 - Para juntar las cartas pulsá **Sin separación**. Las **Guías de corte en los márgenes** dejan 1 mm libre antes de la carta y se dibujan solo alrededor del conjunto. A separación cero, cada borde compartido tiene una única marca por lado. Si no hay espacio físico para una marca o cruz, se acorta o se omite.
-- Activá **Bordes negros** para rellenar las esquinas y cubrir el contorno del frente y del dorso. El ancho inicial es 1,5 mm. Usá **0 mm** para rellenar solo las esquinas. El borde se dibuja hacia adentro, hasta 3,5 mm, sin reescalar la carta. Revisá los diseños sin marco antes de imprimir. El dorso blanco, las imágenes originales y el ZIP se mantienen intactos.
-- En `config.yml` las opciones correspondientes son `black-borders`, `border-mm`, `GAP_MM` y `guided-lines`.
+- **Bordes negros** rellena las esquinas y cubre el contorno del frente y del dorso. Desactivá la opción para conservar los bordes originales. El ancho inicial es 1,5 mm. Usá **0 mm** para rellenar solo las esquinas. El borde se dibuja hacia adentro, hasta 3,5 mm, sin reescalar la carta. Revisá los diseños sin marco antes de imprimir. El dorso blanco, las imágenes originales y el ZIP se mantienen intactos.
+- En `config.yml` las opciones correspondientes son `black-borders`, `border-mm`, `GAP_MM` y `guided-lines`. Con `fronts-only: true` la salida inicial y el script de consola imprimen solo los frentes. Para imprimir también los dorsos desde consola usá `fronts-only: false`.
 - Imprimí al **100 % o tamaño real**, sin ajustar al papel. En doble faz usá giro por el borde largo. Los dorsos tienen columnas en espejo para coincidir con el frente.
 - Podés generar un PDF intercalado, dos PDF separados o solo los frentes. El dorso en blanco sustituye únicamente al dorso genérico. Las cartas de dos caras conservan el suyo si imprimís ambas caras.
 - Usá **Hoja de calibración** para imprimir dos páginas de cruces y mirar la hoja a contraluz. En **Ajustes** los valores positivos mueven el dorso a la derecha y hacia arriba. La rotación positiva es antihoraria. La ampliación suma milímetros al ancho y alto. En hojas con varias cartas se limita la ampliación del dorso a la separación disponible para evitar superposiciones.
@@ -94,7 +96,7 @@ Se leen listas de texto de Moxfield, Arena, MTGO y variantes con corchetes, cant
 
 Al abrirse por primera vez se consulta un mazo público de ejemplo. Para resolver una lista, la aplicación envía nombres o identificadores de edición a Scryfall. Las vistas previas vienen de su servidor de imágenes. Los archivos de alta resolución se descargan al exportar y se reutilizan desde `resources/cache/`. Si es necesario, podés vaciar esa caché con la app cerrada. Una limitación temporal de Scryfall requiere esperar antes de reintentar.
 
-La pestaña recuerda la lista y las elecciones durante la sesión. Los ajustes se guardan en el navegador. La interfaz no cambia `card-list.txt` ni `config.yml`. Los PDF y ZIP se guardan en `results/` con fecha y hora. Para imprimir imágenes locales podés usar **Importar → Ver resources/deck** sin consultar ediciones. Si agregaste imágenes después de abrir el navegador, recargá la página.
+La pestaña recuerda la lista y las elecciones durante la sesión. El navegador recuerda el idioma. Los ajustes de impresión se guardan con cada mazo. La interfaz no cambia `card-list.txt` ni `config.yml`. Los PDF y ZIP se guardan en `results/` con fecha y hora. Para imprimir imágenes locales podés usar **Importar → Ver resources/deck** sin consultar ediciones. Si agregaste imágenes después de abrir el navegador, recargá la página.
 
 ## Scripts de consola
 

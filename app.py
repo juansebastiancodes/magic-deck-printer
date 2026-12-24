@@ -109,6 +109,7 @@ def defaults():
     config = load_config()
     return jsonify(app="magic-deck-printer", desktop=app.config.get("DESKTOP", False),
                    options={k: config[k] for k in (*LIMITS, *FLAGS, "PAGE_SIZE")},
+                   mode="fronts" if config["fronts-only"] else ("pdf" if config["pages-intercalation"] else "separate"),
                    language=config.get("language-default", "en"),
                    has_list=CARD_LIST_FILE.is_file(), has_alternative=ALTERNATIVE.is_file(),
                    has_local=any(face != "B" for _, face, _, _ in deck_images(DECK_DIR)))
@@ -359,7 +360,7 @@ def export():
     config = settings(data.get("options", {}))
     if data.get("alternative"):
         config["DEFAULT_BACK"] = str(ALTERNATIVE)
-    mode = data.get("mode", "pdf")
+    mode = data.get("mode", "fronts" if config["fronts-only"] else "pdf")
     if mode not in ("pdf", "images", "fronts"):
         raise ValueError("Salida no válida.")
 

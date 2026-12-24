@@ -426,3 +426,6 @@ progress { accent-color: var(--purple); width: 100%; margin-top: 20px; }
   .library-tools { padding: 10px; }
   .open-saved .tag { display: none; }
 }
+.print-frame { position: fixed; left: -1200px; width: 900px; height: 1000px; border: 0; pointer-events: none; }
+#files .secondary-file { grid-column: 1 / -1; }
+@media (max-width: 465px) { #files { grid-template-columns: 1fr; } }

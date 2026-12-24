@@ -1,10 +1,11 @@
 PAGE_SIZE: A4
 DPI: 300
 MARGIN_MM: 5
-GAP_MM: 1
+GAP_MM: 0
 DEFAULT_BACK: resources/back.jpg
 blank-back: false
 language-default: en
+fronts-only: true
 pages-intercalation: true
 horizontal-back-offset: -2
 vertical-back-offset: 0
@@ -12,5 +13,5 @@ back-oversize: 0.5
 page-rotation-degrees: 0
 guided-lines: true
 cross-calibrator: false
-black-borders: false
+black-borders: true
 border-mm: 1.5

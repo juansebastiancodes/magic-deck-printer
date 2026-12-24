@@ -86,7 +86,13 @@ let tokenRows = [], tokensOnly = false, moxTokens = [], deckTitle = '';
 const printRows = () => tokensOnly ? tokenRows : rows.concat(tokenRows);
 const copies = list => list.reduce((sum,r) => sum + (r.card ? r.qty : 0), 0);
 const isLink = () => /^(?:https?:\/\/|(?:www\.)?moxfield\.com\/)/i.test(text.value.trim());
+function defaultPrintSettings() {
+  config = {...defaults.options};
+  mode = defaults.mode;
+  alternative = false;
+}
 function resetExtras() {
+  defaultPrintSettings();
   tokenRows = [];
   tokensOnly = false;
   deckTitle = '';
@@ -98,7 +104,7 @@ const isExample = () => !activeDeck && text.value === sample;
 const changed = () => text.value !== source || (!local && resolvedLang !== $('lang').value);
 function persist() {
   try {
-    localStorage.setItem('printerSettings', JSON.stringify({config, alternative, mode, lang:$('lang').value}));
+    localStorage.setItem('printerSettings', JSON.stringify({lang:$('lang').value}));
     if (activeDeck || (!local && (!isExample() || tokenRows.length || rows.some(r => r.manual)))) sessionStorage.setItem('printerDeck',
       JSON.stringify({rows, source, resolvedLang, draft:text.value, tokenRows, tokensOnly, moxTokens, deckTitle, activeDeck, local, config, alternative, mode}));
     else sessionStorage.removeItem('printerDeck');
@@ -485,7 +491,7 @@ $('settings').onclick = $('adjust').onclick = () => {
   $('preferences').showModal();
   form.querySelector('.form-body').scrollTop = 0;
 };
-$('reset').onclick = () => fillForm(defaults.options, defaults.options['pages-intercalation'] ? 'pdf' : 'separate', false);
+$('reset').onclick = () => fillForm(defaults.options, defaults.mode, false);
 $('gapless').onclick = () => {
   fields.GAP_MM.value = 0;
   layout();
@@ -503,13 +509,61 @@ form.onsubmit = e => {
 
 let exporting = false;
 $('output').oncancel = e => { if (exporting) e.preventDefault(); };
+// Print the generated, same-origin PDF. Printing the editor would include
+// the controls and change the physical size used for cutting.
+let printFrame;
+function clearPrintFrame() {
+  printFrame?.remove();
+  printFrame = null;
+}
+$('output').addEventListener('close', clearPrintFrame);
+function printPdf(file, trigger) {
+  clearPrintFrame();
+  const frame = el('iframe', 'print-frame');
+  frame.title = 'PDF para imprimir';
+  frame.tabIndex = -1;
+  frame.setAttribute('aria-hidden', 'true');
+  printFrame = frame;
+  const controls = $('files').querySelectorAll('.print-pdf');
+  controls.forEach(b => b.disabled = true);
+  trigger.lastChild.textContent = 'Preparando…';
+  const reset = () => {
+    clearTimeout(timeout);
+    controls.forEach(b => b.disabled = false);
+    trigger.lastChild.textContent = trigger.title;
+  };
+  const fail = () => {
+    if (frame !== printFrame) return;
+    reset();
+    clearPrintFrame();
+    $('status').textContent = 'No se pudo abrir la impresión. Abrí el PDF e imprimilo al 100 %.';
+  };
+  const timeout = setTimeout(fail, 60000);
+  frame.onerror = fail;
+  frame.onload = () => {
+    if (frame !== printFrame) return;
+    frame.onload = null;
+    reset();
+    try { frame.contentWindow.print(); }
+    catch { fail(); }
+  };
+  frame.src = file.url;
+  $('output').append(frame);
+}
 function showFiles(files, type) {
   $('output-title').textContent = {images:'Imágenes listas', calibration:'Calibración lista', pdf:'PDF listo'}[type];
   $('status').textContent = type === 'images' ? 'El ZIP incluye las ediciones seleccionadas y sus reversos propios.' :
     'Imprimí al 100 % o en tamaño real, sin ajustar al papel.' +
       (type === 'calibration' || mode === 'pdf' ? ' Para doble faz, girá por el borde largo.' : '');
   for (const file of files) {
-    const link = el('a','button primary',type === 'images' ? 'Descargar ZIP' : files.length === 1 ?
+    if (type !== 'images') {
+      const label = files.length === 1 ? 'Imprimir' :
+        file.name.endsWith('_fronts.pdf') ? 'Imprimir frentes' : 'Imprimir dorsos';
+      const print = button('primary print-pdf', label, () => printPdf(file, print), 'printer');
+      print.append(label);
+      $('files').append(print);
+    }
+    const link = el('a',type === 'images' ? 'button primary' : 'button',type === 'images' ? 'Descargar ZIP' : files.length === 1 ?
       'Abrir PDF' : file.name.endsWith('_fronts.pdf') ? 'Abrir frentes' : 'Abrir dorsos');
     link.href = file.url;
     link.target = '_blank';
@@ -522,7 +576,8 @@ function showFiles(files, type) {
     }
     $('files').append(link);
     if (!defaults.desktop && type !== 'images') {
-      const save = el('a','button','Descargar');
+      const save = el('a','button secondary-file', files.length === 1 ? 'Descargar' :
+        file.name.endsWith('_fronts.pdf') ? 'Descargar frentes' : 'Descargar dorsos');
       save.download = file.name;
       save.href = file.url;
       save.prepend(icon('download'));
@@ -530,7 +585,7 @@ function showFiles(files, type) {
     }
   }
   if (defaults.desktop) {
-    const folder = button('', 'Abrir carpeta', () => openOutput({folder:true}), 'folder');
+    const folder = button(type === 'images' ? '' : 'secondary-file', 'Abrir carpeta', () => openOutput({folder:true}), 'folder');
     folder.append('Abrir carpeta');
     $('files').append(folder);
   } else $('files').append(el('p','hint','También se guardó en la carpeta results del proyecto.'));
@@ -598,9 +653,7 @@ async function init() {
       prefs = JSON.parse(localStorage.getItem('printerSettings'));
       deck = JSON.parse(sessionStorage.getItem('printerDeck'));
     } catch { /* Use the project defaults. */ }
-    config = {...defaults.options,...prefs?.config};
-    alternative = defaults.has_alternative && Boolean(prefs?.alternative);
-    mode = prefs?.mode || (config['pages-intercalation'] ? 'pdf' : 'separate');
+    defaultPrintSettings();
     $('lang').value = prefs?.lang || defaults.language;
     if (!$('lang').value) $('lang').value = 'en';
     fields.back.querySelector('[value="alternative"]').disabled = !defaults.has_alternative;
@@ -609,7 +662,7 @@ async function init() {
     if (deck) {
       activeDeck = deck.activeDeck || null;
       local = Boolean(deck.local);
-      if (activeDeck) applyPrintSettings(deck);
+      if (deck.config && deck.mode) applyPrintSettings(deck);
       rows = deck.rows;
       tokenRows = deck.tokenRows || [];
       tokensOnly = Boolean(deck.tokensOnly && tokenRows.length);
